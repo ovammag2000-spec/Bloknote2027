@@ -52,7 +52,9 @@
     font-size: 26px; width: 46px; height: 46px;
     display: flex; align-items: center; justify-content: center;
     background: #f0f0f5; border-radius: 12px; flex-shrink: 0;
+    overflow: hidden;
   }
+  .nb-icon-img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .card-info { flex: 1; min-width: 0; }
   .card-title { font-weight: 600; font-size: 16px; margin-bottom: 3px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,6 +99,30 @@
   input:focus, textarea:focus { border-color: #667eea; }
   textarea { resize: vertical; min-height: 220px; line-height: 1.5; }
 
+  .icon-picker {
+    display: flex; align-items: center; gap: 14px;
+    background: white; padding: 12px;
+    border: 1.5px solid #e5e5ea; border-radius: 10px;
+  }
+  .icon-preview {
+    width: 64px; height: 64px; border-radius: 14px;
+    background: #f0f0f5; display: flex; align-items: center;
+    justify-content: center; font-size: 32px; overflow: hidden;
+    flex-shrink: 0;
+  }
+  .icon-preview img { width: 100%; height: 100%; object-fit: cover; }
+  .icon-picker-btns { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .btn-secondary {
+    background: #eef0ff; color: #4f5bd5; border: none;
+    padding: 10px 14px; border-radius: 8px;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .btn-secondary:active { background: #dfe3ff; }
+  .btn-clear {
+    background: none; color: #ff3b30; border: none;
+    font-size: 13px; cursor: pointer; text-align: left; padding: 2px 4px;
+  }
+
   .floating-add {
     position: fixed; bottom: 24px; right: 20px;
     width: 60px; height: 60px; border-radius: 50%;
@@ -110,9 +136,7 @@
 
   .error { color: #ff3b30; font-size: 14px; margin-top: 10px; text-align: center; }
 
-  .lock-screen {
-    text-align: center; padding: 24px 0 8px;
-  }
+  .lock-screen { text-align: center; padding: 24px 0 8px; }
   .lock-screen .emoji { font-size: 56px; }
   .lock-screen h2 { margin-top: 12px; font-size: 20px; }
 </style>
@@ -138,6 +162,26 @@
       <label>Название блокнота</label>
       <input type="text" id="nb-name" placeholder="Например: Личное" maxlength="60">
     </div>
+
+    <div class="input-group">
+      <label>Иконка блокнота (из галереи)</label>
+      <div class="icon-picker">
+        <div class="icon-preview" id="nb-icon-preview">📓</div>
+        <div class="icon-picker-btns">
+          <button type="button" class="btn-secondary"
+                  onclick="document.getElementById('nb-icon-input').click()">
+            🖼 Выбрать из галереи
+          </button>
+          <button type="button" class="btn-clear" id="nb-icon-clear"
+                  onclick="clearNbIcon()" style="display:none">
+            Убрать картинку
+          </button>
+        </div>
+        <input type="file" id="nb-icon-input" accept="image/*"
+               style="display:none" onchange="handleNbIconSelect(event)">
+      </div>
+    </div>
+
     <div class="input-group">
       <label>Пароль (необязательно)</label>
       <input type="password" id="nb-pass" placeholder="Оставьте пустым для блокнота без пароля"
@@ -156,7 +200,7 @@
   </div>
   <div class="content">
     <div class="lock-screen">
-      <div class="emoji">🔒</div>
+      <div class="emoji" id="pass-emoji">🔒</div>
       <h2 id="pass-nb-name"></h2>
     </div>
     <div class="input-group">
@@ -174,9 +218,11 @@
   <div class="header">
     <button class="back-btn" onclick="showScreen('menu')">←</button>
     <h1 id="notes-nb-name"></h1>
+    <button onclick="changeCurrentNotebookIcon()" title="Сменить иконку">🖼</button>
   </div>
   <div class="content" id="notes-list"></div>
   <button class="floating-add" onclick="openNoteEditor(null)">+</button>
+  <input type="file" id="existing-icon-input" accept="image/*" style="display:none">
 </div>
 
 <!-- ЭКРАН 5: РЕДАКТОР ЗАМЕТКИ -->
@@ -201,6 +247,7 @@
 let notebooks = loadNotebooks();
 let currentNotebookId = null;
 let currentNoteId = null;
+let pendingNbIcon = null;
 
 function loadNotebooks() {
   try { return JSON.parse(localStorage.getItem('notebooks') || '[]'); }
@@ -210,6 +257,77 @@ function saveNotebooks() {
   localStorage.setItem('notebooks', JSON.stringify(notebooks));
 }
 
+/* ===== СЖАТИЕ КАРТИНКИ ИЗ ГАЛЕРЕИ ===== */
+function resizeImageToDataUrl(file, maxSize) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
+        let out = canvas.toDataURL('image/webp', 0.85);
+        if (!out.startsWith('data:image/webp')) {
+          out = canvas.toDataURL('image/png');
+        }
+        resolve(out);
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function handleNbIconSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  resizeImageToDataUrl(file, 256).then(dataUrl => {
+    pendingNbIcon = dataUrl;
+    document.getElementById('nb-icon-preview').innerHTML =
+      `<img src="${dataUrl}" alt="icon">`;
+    document.getElementById('nb-icon-clear').style.display = 'inline-block';
+  }).catch(() => alert('Не удалось загрузить картинку'));
+}
+
+function clearNbIcon() {
+  pendingNbIcon = null;
+  const inp = document.getElementById('nb-icon-input');
+  if (inp) inp.value = '';
+  const prev = document.getElementById('nb-icon-preview');
+  if (prev) prev.textContent = '📓';
+  const clr = document.getElementById('nb-icon-clear');
+  if (clr) clr.style.display = 'none';
+}
+
+function changeCurrentNotebookIcon() {
+  const inp = document.getElementById('existing-icon-input');
+  inp.value = '';
+  inp.click();
+}
+
+document.addEventListener('change', async (e) => {
+  if (e.target && e.target.id === 'existing-icon-input') {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const nb = notebooks.find(n => n.id === currentNotebookId);
+    if (!nb) return;
+    try {
+      nb.icon = await resizeImageToDataUrl(file, 256);
+      saveNotebooks();
+      renderNotes();
+    } catch { alert('Не удалось загрузить картинку'); }
+  }
+});
+
+/* ===== ХЕШ ПАРОЛЯ ===== */
 async function hashPassword(pass) {
   if (window.crypto && window.crypto.subtle) {
     try {
@@ -233,6 +351,7 @@ function simpleHash(str) {
   return (h >>> 0).toString(16) + '-' + str.length;
 }
 
+/* ===== УТИЛИТЫ ===== */
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c =>
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -252,14 +371,20 @@ function formatDate(ts) {
   return d.toLocaleDateString('ru-RU') + ', ' + time;
 }
 
+/* ===== НАВИГАЦИЯ ===== */
 function showScreen(name) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen-' + name).classList.add('active');
   window.scrollTo(0, 0);
   if (name === 'menu') renderNotebooks();
   if (name === 'notes') renderNotes();
+  if (name === 'create') {
+    clearNbIcon();
+    document.getElementById('create-error').textContent = '';
+  }
 }
 
+/* ===== ГЛАВНОЕ МЕНЮ ===== */
 function renderNotebooks() {
   const list = document.getElementById('notebooks-list');
   if (notebooks.length === 0) {
@@ -274,7 +399,11 @@ function renderNotebooks() {
   }
   list.innerHTML = notebooks.map(nb => `
     <div class="card" onclick="openNotebook('${nb.id}')">
-      <div class="card-icon">${nb.passHash ? '🔒' : '📓'}</div>
+      <div class="card-icon">${
+        nb.icon
+          ? `<img src="${nb.icon}" class="nb-icon-img" alt="">`
+          : (nb.passHash ? '🔒' : '📓')
+      }</div>
       <div class="card-info">
         <div class="card-title">${escapeHtml(nb.name)}</div>
         <div class="card-sub">${nb.notes.length} ${pluralNotes(nb.notes.length)}${nb.passHash ? ' · защищён паролем' : ''}</div>
@@ -285,6 +414,7 @@ function renderNotebooks() {
   `<button class="btn-primary" onclick="showScreen('create')">+ Создать блокнот</button>`;
 }
 
+/* ===== СОЗДАНИЕ БЛОКНОТА ===== */
 async function createNotebook() {
   const nameEl = document.getElementById('nb-name');
   const passEl = document.getElementById('nb-pass');
@@ -302,11 +432,13 @@ async function createNotebook() {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name,
     passHash,
+    icon: pendingNbIcon || null,
     notes: []
   });
   saveNotebooks();
   nameEl.value = '';
   passEl.value = '';
+  clearNbIcon();
   showScreen('menu');
 }
 
@@ -317,6 +449,7 @@ function deleteNotebook(id) {
   renderNotebooks();
 }
 
+/* ===== ОТКРЫТИЕ БЛОКНОТА ===== */
 function openNotebook(id) {
   const nb = notebooks.find(n => n.id === id);
   if (!nb) return;
@@ -324,6 +457,10 @@ function openNotebook(id) {
 
   if (nb.passHash) {
     document.getElementById('pass-nb-name').textContent = nb.name;
+    const pe = document.getElementById('pass-emoji');
+    pe.innerHTML = nb.icon
+      ? `<img src="${nb.icon}" style="width:72px;height:72px;border-radius:16px;object-fit:cover;">`
+      : '🔒';
     document.getElementById('enter-pass').value = '';
     document.getElementById('pass-error').textContent = '';
     showScreen('pass');
@@ -354,6 +491,7 @@ async function checkPassword() {
   }
 }
 
+/* ===== ЗАМЕТКИ ===== */
 function renderNotes() {
   const nb = notebooks.find(n => n.id === currentNotebookId);
   if (!nb) return;
