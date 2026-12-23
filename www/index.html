@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#667eea">
+<title>Блокнот с паролем</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f5f5f7;
+    color: #1c1c1e;
+    min-height: 100vh;
+  }
+  .screen { display: none; flex-direction: column; min-height: 100vh; }
+  .screen.active { display: flex; }
+
+  .header {
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: white;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    position: sticky; top: 0; z-index: 10;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  }
+  .header h1 { font-size: 18px; font-weight: 600; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header button {
+    background: rgba(255,255,255,0.22);
+    border: none; color: white;
+    padding: 8px 14px; border-radius: 8px;
+    font-size: 14px; cursor: pointer; font-weight: 500;
+  }
+  .header button:active { background: rgba(255,255,255,0.4); }
+  .back-btn { padding: 8px 12px !important; font-size: 18px !important; }
+
+  .content { flex: 1; padding: 16px; overflow-y: auto; }
+
+  .card {
+    background: white; border-radius: 12px; padding: 14px;
+    margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    cursor: pointer; display: flex; align-items: center; gap: 12px;
+    transition: transform 0.12s;
+  }
+  .card:active { transform: scale(0.98); }
+  .card-icon {
+    font-size: 26px; width: 46px; height: 46px;
+    display: flex; align-items: center; justify-content: center;
+    background: #f0f0f5; border-radius: 12px; flex-shrink: 0;
+  }
+  .card-info { flex: 1; min-width: 0; }
+  .card-title { font-weight: 600; font-size: 16px; margin-bottom: 3px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-sub { font-size: 13px; color: #8e8e93;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-date { font-size: 12px; color: #a0a0a6; margin-top: 4px; }
+  .trash-btn {
+    background: none; border: none; font-size: 20px;
+    padding: 8px 10px; cursor: pointer; opacity: 0.6;
+  }
+  .trash-btn:active { opacity: 1; }
+
+  .empty { text-align: center; padding: 60px 20px; color: #8e8e93; }
+  .empty-icon { font-size: 64px; margin-bottom: 16px; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: white; border: none;
+    padding: 14px 20px; border-radius: 12px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+    width: 100%; margin-top: 12px;
+  }
+  .btn-primary:active { opacity: 0.85; }
+  .btn-danger {
+    background: #ff3b30; color: white; border: none;
+    padding: 12px 20px; border-radius: 10px;
+    font-size: 15px; font-weight: 600; cursor: pointer;
+    width: 100%; margin-top: 16px;
+  }
+
+  .input-group { margin-bottom: 16px; }
+  .input-group label {
+    display: block; font-size: 14px; color: #8e8e93;
+    margin-bottom: 6px; font-weight: 500;
+  }
+  input[type="text"], input[type="password"], textarea {
+    width: 100%; padding: 14px;
+    border: 1.5px solid #e5e5ea; border-radius: 10px;
+    font-size: 16px; font-family: inherit; background: white;
+    outline: none; transition: border-color 0.2s;
+  }
+  input:focus, textarea:focus { border-color: #667eea; }
+  textarea { resize: vertical; min-height: 220px; line-height: 1.5; }
+
+  .floating-add {
+    position: fixed; bottom: 24px; right: 20px;
+    width: 60px; height: 60px; border-radius: 50%;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: white; border: none; font-size: 30px; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(102,126,234,0.5);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 20;
+  }
+  .floating-add:active { transform: scale(0.94); }
+
+  .error { color: #ff3b30; font-size: 14px; margin-top: 10px; text-align: center; }
+
+  .lock-screen {
+    text-align: center; padding: 24px 0 8px;
+  }
+  .lock-screen .emoji { font-size: 56px; }
+  .lock-screen h2 { margin-top: 12px; font-size: 20px; }
+</style>
+</head>
+<body>
+
+<!-- ЭКРАН 1: ГЛАВНОЕ МЕНЮ -->
+<div id="screen-menu" class="screen active">
+  <div class="header">
+    <h1>📓 Мои блокноты</h1>
+  </div>
+  <div class="content" id="notebooks-list"></div>
+</div>
+
+<!-- ЭКРАН 2: СОЗДАНИЕ БЛОКНОТА -->
+<div id="screen-create" class="screen">
+  <div class="header">
+    <button class="back-btn" onclick="showScreen('menu')">←</button>
+    <h1>Новый блокнот</h1>
+  </div>
+  <div class="content">
+    <div class="input-group">
+      <label>Название блокнота</label>
+      <input type="text" id="nb-name" placeholder="Например: Личное" maxlength="60">
+    </div>
+    <div class="input-group">
+      <label>Пароль (необязательно)</label>
+      <input type="password" id="nb-pass" placeholder="Оставьте пустым для блокнота без пароля"
+             onkeydown="if(event.key==='Enter')createNotebook()">
+    </div>
+    <button class="btn-primary" onclick="createNotebook()">Создать</button>
+    <div class="error" id="create-error"></div>
+  </div>
+</div>
+
+<!-- ЭКРАН 3: ВВОД ПАРОЛЯ -->
+<div id="screen-pass" class="screen">
+  <div class="header">
+    <button class="back-btn" onclick="showScreen('menu')">←</button>
+    <h1>Вход в блокнот</h1>
+  </div>
+  <div class="content">
+    <div class="lock-screen">
+      <div class="emoji">🔒</div>
+      <h2 id="pass-nb-name"></h2>
+    </div>
+    <div class="input-group">
+      <label>Пароль</label>
+      <input type="password" id="enter-pass" placeholder="Введите пароль"
+             onkeydown="if(event.key==='Enter')checkPassword()">
+    </div>
+    <button class="btn-primary" onclick="checkPassword()">Войти</button>
+    <div class="error" id="pass-error"></div>
+  </div>
+</div>
+
+<!-- ЭКРАН 4: СПИСОК ЗАМЕТОК -->
+<div id="screen-notes" class="screen">
+  <div class="header">
+    <button class="back-btn" onclick="showScreen('menu')">←</button>
+    <h1 id="notes-nb-name"></h1>
+  </div>
+  <div class="content" id="notes-list"></div>
+  <button class="floating-add" onclick="openNoteEditor(null)">+</button>
+</div>
+
+<!-- ЭКРАН 5: РЕДАКТОР ЗАМЕТКИ -->
+<div id="screen-editor" class="screen">
+  <div class="header">
+    <button class="back-btn" onclick="saveNote()">←</button>
+    <h1 id="editor-title">Заметка</h1>
+    <button onclick="saveNote()">Сохранить</button>
+  </div>
+  <div class="content">
+    <div class="input-group">
+      <input type="text" id="note-title" placeholder="Заголовок" maxlength="100">
+    </div>
+    <div class="input-group">
+      <textarea id="note-text" placeholder="Текст заметки..."></textarea>
+    </div>
+    <button class="btn-danger" id="delete-note-btn" onclick="deleteNote()">Удалить заметку</button>
+  </div>
+</div>
+
+<script>
+let notebooks = loadNotebooks();
+let currentNotebookId = null;
+let currentNoteId = null;
+
+function loadNotebooks() {
+  try { return JSON.parse(localStorage.getItem('notebooks') || '[]'); }
+  catch { return []; }
+}
+function saveNotebooks() {
+  localStorage.setItem('notebooks', JSON.stringify(notebooks));
+}
+
+async function hashPassword(pass) {
+  if (window.crypto && window.crypto.subtle) {
+    try {
+      const enc = new TextEncoder().encode('nb-salt-v1:' + pass);
+      const buf = await crypto.subtle.digest('SHA-256', enc);
+      return 's:' + Array.from(new Uint8Array(buf))
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { }
+  }
+  return 'w:' + simpleHash(pass);
+}
+function simpleHash(str) {
+  let h = 2166136261;
+  for (let round = 0; round < 20; round++) {
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    h ^= round;
+  }
+  return (h >>> 0).toString(16) + '-' + str.length;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function pluralNotes(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return 'заметка';
+  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return 'заметки';
+  return 'заметок';
+}
+function formatDate(ts) {
+  const d = new Date(ts), now = new Date();
+  const time = d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+  if (d.toDateString() === now.toDateString()) return 'Сегодня, ' + time;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'Вчера, ' + time;
+  return d.toLocaleDateString('ru-RU') + ', ' + time;
+}
+
+function showScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+  window.scrollTo(0, 0);
+  if (name === 'menu') renderNotebooks();
+  if (name === 'notes') renderNotes();
+}
+
+function renderNotebooks() {
+  const list = document.getElementById('notebooks-list');
+  if (notebooks.length === 0) {
+    list.innerHTML = `
+      <div class="empty">
+        <div class="empty-icon">📓</div>
+        <div>У вас пока нет блокнотов</div>
+        <div style="margin-top:8px;font-size:13px;">Нажмите «Создать блокнот», чтобы начать</div>
+      </div>
+      <button class="btn-primary" onclick="showScreen('create')">+ Создать блокнот</button>`;
+    return;
+  }
+  list.innerHTML = notebooks.map(nb => `
+    <div class="card" onclick="openNotebook('${nb.id}')">
+      <div class="card-icon">${nb.passHash ? '🔒' : '📓'}</div>
+      <div class="card-info">
+        <div class="card-title">${escapeHtml(nb.name)}</div>
+        <div class="card-sub">${nb.notes.length} ${pluralNotes(nb.notes.length)}${nb.passHash ? ' · защищён паролем' : ''}</div>
+      </div>
+      <button class="trash-btn" onclick="event.stopPropagation();deleteNotebook('${nb.id}')">🗑</button>
+    </div>
+  `).join('') +
+  `<button class="btn-primary" onclick="showScreen('create')">+ Создать блокнот</button>`;
+}
+
+async function createNotebook() {
+  const nameEl = document.getElementById('nb-name');
+  const passEl = document.getElementById('nb-pass');
+  const errEl = document.getElementById('create-error');
+  const name = nameEl.value.trim();
+  const pass = passEl.value;
+
+  if (!name) { errEl.textContent = 'Введите название блокнота'; return; }
+  errEl.textContent = '';
+
+  let passHash = null;
+  if (pass) passHash = await hashPassword(pass);
+
+  notebooks.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name,
+    passHash,
+    notes: []
+  });
+  saveNotebooks();
+  nameEl.value = '';
+  passEl.value = '';
+  showScreen('menu');
+}
+
+function deleteNotebook(id) {
+  if (!confirm('Удалить блокнот со всеми заметками?')) return;
+  notebooks = notebooks.filter(n => n.id !== id);
+  saveNotebooks();
+  renderNotebooks();
+}
+
+function openNotebook(id) {
+  const nb = notebooks.find(n => n.id === id);
+  if (!nb) return;
+  currentNotebookId = id;
+
+  if (nb.passHash) {
+    document.getElementById('pass-nb-name').textContent = nb.name;
+    document.getElementById('enter-pass').value = '';
+    document.getElementById('pass-error').textContent = '';
+    showScreen('pass');
+    setTimeout(() => document.getElementById('enter-pass').focus(), 150);
+  } else {
+    enterNotebook();
+  }
+}
+
+function enterNotebook() {
+  showScreen('notes');
+}
+
+async function checkPassword() {
+  const pass = document.getElementById('enter-pass').value;
+  const errEl = document.getElementById('pass-error');
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb) return;
+
+  if (!pass) { errEl.textContent = 'Введите пароль'; return; }
+  const h = await hashPassword(pass);
+  if (h === nb.passHash) {
+    errEl.textContent = '';
+    enterNotebook();
+  } else {
+    errEl.textContent = 'Неверный пароль';
+    document.getElementById('enter-pass').value = '';
+  }
+}
+
+function renderNotes() {
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb) return;
+  document.getElementById('notes-nb-name').textContent =
+    (nb.passHash ? '🔒 ' : '') + nb.name;
+
+  const list = document.getElementById('notes-list');
+  if (nb.notes.length === 0) {
+    list.innerHTML = `
+      <div class="empty">
+        <div class="empty-icon">📝</div>
+        <div>Заметок пока нет</div>
+        <div style="margin-top:8px;font-size:13px;">Нажмите «+», чтобы создать первую</div>
+      </div>`;
+    return;
+  }
+
+  const sorted = [...nb.notes].sort((a, b) =>
+    (b.updated || b.created) - (a.updated || a.created));
+
+  list.innerHTML = sorted.map(n => `
+    <div class="card" onclick="openNoteEditor('${n.id}')">
+      <div class="card-info">
+        <div class="card-title">${escapeHtml(n.title || 'Без названия')}</div>
+        ${n.text ? `<div class="card-sub">${escapeHtml(n.text.slice(0, 60))}</div>` : ''}
+        <div class="note-date">${formatDate(n.updated || n.created)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openNoteEditor(noteId) {
+  currentNoteId = noteId;
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb) return;
+
+  const titleEl = document.getElementById('note-title');
+  const textEl = document.getElementById('note-text');
+  const delBtn = document.getElementById('delete-note-btn');
+
+  if (noteId) {
+    const n = nb.notes.find(x => x.id === noteId);
+    if (!n) return;
+    titleEl.value = n.title || '';
+    textEl.value = n.text || '';
+    delBtn.style.display = 'block';
+    document.getElementById('editor-title').textContent = 'Заметка';
+  } else {
+    titleEl.value = '';
+    textEl.value = '';
+    delBtn.style.display = 'none';
+    document.getElementById('editor-title').textContent = 'Новая заметка';
+  }
+  showScreen('editor');
+  setTimeout(() => titleEl.focus(), 100);
+}
+
+function saveNote() {
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb) return;
+  const title = document.getElementById('note-title').value.trim();
+  const text = document.getElementById('note-text').value;
+
+  if (!title && !text.trim()) {
+    currentNoteId = null;
+    showScreen('notes');
+    return;
+  }
+
+  if (currentNoteId) {
+    const n = nb.notes.find(x => x.id === currentNoteId);
+    if (n) {
+      n.title = title;
+      n.text = text;
+      n.updated = Date.now();
+    }
+  } else {
+    nb.notes.push({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title, text,
+      created: Date.now(),
+      updated: Date.now()
+    });
+  }
+  saveNotebooks();
+  currentNoteId = null;
+  showScreen('notes');
+}
+
+function deleteNote() {
+  if (!confirm('Удалить эту заметку?')) return;
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb || !currentNoteId) return;
+  nb.notes = nb.notes.filter(n => n.id !== currentNoteId);
+  saveNotebooks();
+  currentNoteId = null;
+  showScreen('notes');
+}
+
+document.addEventListener('DOMContentLoaded', () => showScreen('menu'));
+</script>
+</body>
+</html>
