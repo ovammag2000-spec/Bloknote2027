@@ -519,8 +519,18 @@ function renderNotes() {
         ${n.text ? `<div class="card-sub">${escapeHtml(n.text.slice(0, 60))}</div>` : ''}
         <div class="note-date">${formatDate(n.updated || n.created)}</div>
       </div>
+      <button class="trash-btn" onclick="event.stopPropagation();deleteNoteById('${n.id}')">🗑</button>
     </div>
   `).join('');
+}
+
+function deleteNoteById(noteId) {
+  if (!confirm('Удалить эту заметку?')) return;
+  const nb = notebooks.find(n => n.id === currentNotebookId);
+  if (!nb) return;
+  nb.notes = nb.notes.filter(n => n.id !== noteId);
+  saveNotebooks();
+  renderNotes();
 }
 
 function openNoteEditor(noteId) {
@@ -582,9 +592,10 @@ function saveNote() {
 }
 
 function deleteNote() {
+  if (!currentNoteId) return;
   if (!confirm('Удалить эту заметку?')) return;
   const nb = notebooks.find(n => n.id === currentNotebookId);
-  if (!nb || !currentNoteId) return;
+  if (!nb) return;
   nb.notes = nb.notes.filter(n => n.id !== currentNoteId);
   saveNotebooks();
   currentNoteId = null;
