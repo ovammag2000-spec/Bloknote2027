@@ -1,0 +1,8 @@
+{
+  "appId": "com.bloknote2027.app",
+  "appName": "Блокнот",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
